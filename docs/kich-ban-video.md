@@ -1,6 +1,6 @@
 # Video demo
 
-File: [`demo.mp4`](demo.mp4), dài 1 phút 58 giây, có phụ đề.
+[Xem video](https://cdn.jsdelivr.net/gh/Kimtri12/helpdesk-agent-project@main/docs/demo.mp4) · file: [`demo.mp4`](demo.mp4), dài 1 phút 58 giây, có phụ đề.
 
 ## Video được làm thế nào
 
