@@ -4,6 +4,8 @@
 Agent trả lời khách của một shop điện thoại hư cấu: tra đơn, tra tồn kho, trả lời chính sách có trích dẫn,
 tạo ticket, và đề xuất hoàn tiền để nhân viên duyệt.
 
+[![Video demo, 1 phút 58 giây](docs/demo.png)](docs/demo.mp4)
+
 **Mục lục:** [Doanh nghiệp](#doanh-nghiệp-hư-cấu) · [Cài và chạy](#cài-và-chạy) · [Kiến trúc](#kiến-trúc) ·
 [10 tính năng](#10-tính-năng-và-bằng-chứng) · [Quyền của Tool](#bảng-quyền-của-tool) · [Eval](#kết-quả-eval) ·
 [Trước và sau](#so-sánh-trước-và-sau-một-thay-đổi) · [Hạn chế](#hạn-chế-đã-biết)
