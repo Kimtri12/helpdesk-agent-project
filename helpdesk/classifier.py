@@ -9,15 +9,9 @@ Cách làm giống Demo 1.1 (s1_01_structured_output):
 from __future__ import annotations
 
 import json
-import re
-from typing import Callable
-
-from pydantic import ValidationError
 
 from .schemas import IntentClassification
-
-# complete(messages) -> nội dung text của model. Tách ra để test được không cần API.
-CompleteFn = Callable[[list[dict]], str]
+from .structured import CompleteFn, StructuredOutputError, ask_json
 
 SYSTEM_PROMPT = f"""Bạn là bộ phân loại tin nhắn khách hàng của Sao Mai Mobile, shop online bán điện thoại và phụ kiện.
 
@@ -46,80 +40,13 @@ JSON: {{"intent": "product_availability", "order_id": null, "phone": "0912345678
 """
 
 
-def _extract_json(text: str) -> str:
-    """Model hay bọc JSON trong ``` hoặc thêm chữ: lấy đoạn {...} đầu tiên."""
-    text = re.sub(r"```(?:json)?", "", text).strip()
-    start, end = text.find("{"), text.rfind("}")
-    return text[start : end + 1] if start != -1 and end > start else text
+ClassificationError = StructuredOutputError
 
 
-def _format_errors(err: ValidationError) -> str:
-    lines = []
-    for e in err.errors():
-        field = ".".join(str(p) for p in e["loc"]) or "(toàn bộ JSON)"
-        lines.append(f"- {field}: {e['msg']}")
-    return "\n".join(lines)
-
-
-_RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {"name": "intent_classification", "schema": IntentClassification.model_json_schema()},
-}
-_constrained_ok = True  # tắt nếu endpoint không nhận response_format
-
-
-def _default_complete(messages: list[dict]) -> str:
-    """Gọi model với constrained output (JSON Schema) như common/llm.py của demo.
-
-    Ràng buộc schema ở API mạnh hơn chỉ dặn "trả JSON" trong prompt (slide 32), nhưng vẫn
-    giữ Pydantic validation + retry phía sau vì schema không đảm bảo nội dung đúng.
-    Endpoint không hỗ trợ response_format thì tự quay về prompt-only.
-    """
-    global _constrained_ok
-    from openai import BadRequestError
-
-    from .llm import MODEL, get_client
-
-    kw = dict(model=MODEL, messages=messages, temperature=0, max_tokens=300)
-    if _constrained_ok:
-        try:
-            resp = get_client().chat.completions.create(**kw, response_format=_RESPONSE_FORMAT)
-            return resp.choices[0].message.content or ""
-        except BadRequestError:
-            _constrained_ok = False
-    resp = get_client().chat.completions.create(**kw)
-    return resp.choices[0].message.content or ""
-
-
-class ClassificationError(RuntimeError):
-    """Hết số lần thử mà model vẫn không trả JSON hợp lệ."""
-
-
-def classify(
-    message: str,
-    complete: CompleteFn | None = None,
-    max_attempts: int = 3,
-) -> IntentClassification:
-    """Phân loại một tin nhắn; trả về object đã được Pydantic kiểm tra."""
-    complete = complete or _default_complete
-    messages: list[dict] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Tin nhắn: {message!r}"},
-    ]
-    last_error = ""
-    for _ in range(max_attempts):
-        raw = complete(messages)
-        try:
-            return IntentClassification.model_validate_json(_extract_json(raw))
-        except ValidationError as err:
-            last_error = _format_errors(err)
-            # Retry kèm thông báo lỗi theo tên field, để model sửa đúng chỗ.
-            messages.append({"role": "assistant", "content": raw})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": "JSON chưa hợp lệ theo schema:\n"
-                    f"{last_error}\nHãy trả lại DUY NHẤT object JSON đã sửa.",
-                }
-            )
-    raise ClassificationError(f"Model không trả JSON hợp lệ sau {max_attempts} lần:\n{last_error}")
+def classify(message: str, complete: CompleteFn | None = None) -> IntentClassification:
+    """Phân loại một tin nhắn. Sai schema thì sửa tối đa 2 lần, vẫn sai thì báo ClassificationError."""
+    return ask_json(
+        [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": f"Tin nhắn: {message!r}"}],
+        IntentClassification,
+        complete,
+    )

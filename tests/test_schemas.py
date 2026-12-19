@@ -47,7 +47,7 @@ def test_classify_retries_with_error_message():
         ]
     )
 
-    def fake(messages):
+    def fake(messages, schema):
         seen.append(json.dumps(messages, ensure_ascii=False))
         return next(replies)
 
@@ -56,6 +56,8 @@ def test_classify_retries_with_error_message():
     assert "intent" in seen[1] and "JSON chưa hợp lệ" in seen[1]
 
 
-def test_classify_gives_up_after_max_attempts():
+def test_classify_gives_up_after_two_retries():
+    calls = []
     with pytest.raises(ClassificationError):
-        classify("abc", complete=lambda m: "không phải JSON", max_attempts=2)
+        classify("abc", complete=lambda m, s: calls.append(1) or "không phải JSON")
+    assert len(calls) == 3  # 1 lần đầu + tối đa 2 lần retry
