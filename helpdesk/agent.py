@@ -21,7 +21,7 @@ from typing import Callable
 
 from .classifier import ClassificationError, classify
 from .schemas import IntentClassification
-from .tools import TOOL_SCHEMAS, execute_tool
+from .tools import Toolbox
 
 # ------------------------------------------------------------------ kiểu dữ liệu
 
@@ -182,6 +182,7 @@ def _short(obj: object, limit: int = 300) -> str:
 def run_agent(
     message: str,
     *,
+    toolbox: Toolbox | None = None,
     budget: int = 6,
     max_total_tokens: int = 40_000,
     detector: LoopDetector | None = None,
@@ -193,6 +194,7 @@ def run_agent(
     """Chạy Helpdesk Agent cho MỘT tin nhắn của khách."""
     chat = chat or openai_chat
     classify_fn = classify_fn or classify
+    toolbox = toolbox or Toolbox()
     if use_detector and detector is None:
         detector = LoopDetector()
     if not use_detector:
@@ -231,7 +233,7 @@ def run_agent(
 
     for step in range(1, budget + 1):  # điều kiện dừng: ngân sách bước
         # 02 Model chọn hành động tiếp theo.
-        turn = chat(messages, TOOL_SCHEMAS)
+        turn = chat(messages, toolbox.schemas())
         in_tok += turn.input_tokens
         out_tok += turn.output_tokens
         assistant_msg: dict = {"role": "assistant", "content": turn.content}
@@ -261,7 +263,7 @@ def run_agent(
                     log("         -> không thực thi: lời gọi lặp lại")
                     break
             n_calls += 1
-            result = execute_tool(call.name, call.arguments)
+            result = toolbox.execute(call.name, call.arguments)
             step_results.append(result)
             if result.get("ok"):
                 partial.append({"tool": call.name, "args": call.arguments, "result": result})

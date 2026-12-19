@@ -1,237 +1,188 @@
-"""Tính năng 2: hai Tool CHỈ ĐỌC trên dữ liệu giả JSON.
+"""Tool Contract và lớp thực thi Tool của harness.
 
-- lookup_order: tra đơn hàng theo mã đơn và/hoặc số điện thoại.
-- check_inventory: tra tồn kho và giá theo tên sản phẩm, màu, dung lượng.
+Model chỉ nhìn thấy contract (tên, mô tả, tham số có kiểu, ví dụ). Mọi lời gọi đều đi
+qua Toolbox.execute(): kiểm tên -> kiểm tham số -> kiểm quyền -> thực thi -> ghi trace/audit.
+Tool luôn trả {"ok": True, ...} hoặc {"ok": False, "error", "hint"}; không ném exception.
 
-Nguyên tắc (theo slide Buổi 1):
-- Model chỉ ĐỀ XUẤT lời gọi; harness kiểm tra tên Tool có trong danh sách cho phép,
-  kiểm tra tham số bằng Pydantic rồi mới thực thi (execute_tool).
-- Observation gọn: JSON chỉ gồm các field cần để trả lời khách.
-- Lỗi luôn kèm "hint" nói rõ phải làm gì khác, để model không gọi lặp lại vô ích.
+Mức tác dụng phụ: 0 đọc cục bộ · 1 đọc ra mạng · 2 ghi, hoàn tác được · 3 ghi, không hoàn tác được.
 """
 
 from __future__ import annotations
 
 import json
-import re
-import unicodedata
-from pathlib import Path
-from typing import Any, Callable
+import time
+from dataclasses import dataclass, field
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from .audit import Tracer
+from .config import Settings
 from .schemas import IntentClassification
+from .shop import Shop, error
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-
-
-def _load(name: str) -> list[dict]:
-    return json.loads((DATA_DIR / name).read_text(encoding="utf-8"))
+# ------------------------------------------------------------------ tham số
 
 
-def _fold(text: str) -> str:
-    """Chữ thường, bỏ dấu tiếng Việt: 'Xanh Dương' -> 'xanh duong'."""
-    text = unicodedata.normalize("NFD", text.lower()).replace("đ", "d")
-    return "".join(c for c in text if unicodedata.category(c) != "Mn")
-
-
-def _error(message: str, hint: str) -> dict:
-    return {"ok": False, "error": message, "hint": hint}
-
-
-# ---------------------------------------------------------------- lookup_order
-
-STATUS_VI = {
-    "pending": "Chờ thanh toán / xác nhận",
-    "confirmed": "Đã xác nhận, đang đóng gói",
-    "shipping": "Đang giao",
-    "delivered": "Đã giao",
-    "cancelled": "Đã huỷ",
-}
-
-
-class LookupOrderArgs(BaseModel):
+class _Args(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_to_none(cls, data: object) -> object:
+        """Model hay điền "" hoặc "null" cho tham số không bắt buộc."""
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if v not in ("", "null", None)}
+        return data
+
+    @field_validator("order_id", "phone", mode="before", check_fields=False)
+    @classmethod
+    def _normalize(cls, value: object, info) -> object:
+        # Dùng lại bộ chuẩn hoá của schema tính năng 1 để định dạng thống nhất.
+        norm = IntentClassification(intent="other", reason="-", **{info.field_name: value})
+        return getattr(norm, info.field_name)
+
+
+class LookupOrderArgs(_Args):
     order_id: str | None = Field(default=None, description="Mã đơn dạng SM + 5 chữ số, vd SM10234")
-    phone: str | None = Field(default=None, description="Số điện thoại đặt hàng, 10 số bắt đầu bằng 0")
+    phone: str | None = Field(default=None, description="Số điện thoại đặt hàng, 10 số bắt đầu bằng 0, vd 0909123456")
 
     @model_validator(mode="after")
     def _need_one(self) -> "LookupOrderArgs":
         if not self.order_id and not self.phone:
             raise ValueError("cần ít nhất order_id hoặc phone")
-        # Dùng lại bộ chuẩn hoá của schema tính năng 1 để định dạng thống nhất.
-        norm = IntentClassification(intent="order_status", order_id=self.order_id, phone=self.phone, reason="-")
-        self.order_id, self.phone = norm.order_id, norm.phone
         return self
 
 
-def _mask_phone(phone: str) -> str:
-    return phone[:3] + "****" + phone[-3:]
-
-
-def _order_view(order: dict) -> dict:
-    """Chỉ đưa các field cần cho câu trả lời; che bớt số điện thoại."""
-    ship = order["shipping"]
-    return {
-        "order_id": order["order_id"],
-        "created_at": order["created_at"],
-        "status": order["status"],
-        "status_text": STATUS_VI[order["status"]],
-        "items": [f'{i["qty"]} x {i["name"]}' for i in order["items"]],
-        "total_vnd": order["total"],
-        "payment": order["payment"],
-        "carrier": ship.get("carrier"),
-        "tracking_code": ship.get("tracking_code"),
-        "eta": ship.get("eta"),
-        "delivered_at": ship.get("delivered_at"),
-        "last_update": ship.get("last_update"),
-        "phone_masked": _mask_phone(order["phone"]),
-    }
-
-
-def lookup_order(order_id: str | None = None, phone: str | None = None) -> dict:
-    """Tra đơn hàng. Có mã đơn: trả 1 đơn. Chỉ có số điện thoại: trả các đơn của số đó."""
-    orders = _load("orders.json")
-
-    if order_id:
-        order = next((o for o in orders if o["order_id"] == order_id), None)
-        if order is None:
-            return _error(
-                f"Không tìm thấy đơn {order_id}.",
-                "Đừng gọi lại với cùng mã. Hỏi khách kiểm tra lại mã đơn trong SMS/email xác nhận, "
-                "hoặc tra bằng số điện thoại đặt hàng.",
-            )
-        if phone and order["phone"] != phone:
-            return _error(
-                "Số điện thoại không khớp với đơn hàng.",
-                "Không tiết lộ thông tin đơn. Đề nghị khách cung cấp đúng số điện thoại đã dùng khi đặt hàng.",
-            )
-        return {"ok": True, "order": _order_view(order)}
-
-    matches = [o for o in orders if o["phone"] == phone]
-    if not matches:
-        return _error(
-            f"Không có đơn nào đặt bằng số {_mask_phone(phone)}.",
-            "Đừng gọi lại với cùng số. Hỏi khách mã đơn hàng (dạng SM + 5 chữ số) hoặc số điện thoại khác đã dùng.",
-        )
-    matches.sort(key=lambda o: o["created_at"], reverse=True)
-    return {"ok": True, "count": len(matches), "orders": [_order_view(o) for o in matches]}
-
-
-# ------------------------------------------------------------- check_inventory
-
-
-class CheckInventoryArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class CheckInventoryArgs(_Args):
     product: str = Field(min_length=2, description="Tên sản phẩm, vd 'iPhone 15', 'Galaxy S24', 'sạc 25W'")
     color: str | None = Field(default=None, description="Màu khách hỏi, vd 'đen', 'xanh'")
     storage: str | None = Field(default=None, description="Dung lượng, vd '128GB', '256GB'")
 
 
-def _tokens(text: str) -> list[str]:
-    return [t for t in re.split(r"[^a-z0-9]+", _fold(text)) if t]
+class CreateTicketArgs(_Args):
+    phone: str = Field(description="Số điện thoại đặt hàng do chính khách cung cấp, vd 0909123456")
+    category: Literal["warranty", "cancel_order", "delivery", "complaint", "other"] = Field(
+        description="warranty: bảo hành, máy lỗi · cancel_order: huỷ đơn · delivery: sự cố giao hàng · "
+        "complaint: khiếu nại · other: việc khác"
+    )
+    summary: str = Field(min_length=10, max_length=500, description="Tóm tắt việc cần nhân viên xử lý, 1 đến 2 câu")
+    order_id: str | None = Field(default=None, description="Mã đơn liên quan, vd SM10234; bỏ trống nếu không có")
 
 
-def check_inventory(product: str, color: str | None = None, storage: str | None = None) -> dict:
-    """Tra tồn kho theo tên sản phẩm; lọc thêm theo màu và dung lượng nếu có."""
-    items = _load("inventory.json")
-    wanted = [t for t in _tokens(product) if t not in {"dien", "thoai", "may"}]
+# ------------------------------------------------------------------ contract
 
-    def name_matches(item: dict) -> bool:
-        haystack = set(_tokens(f'{item["name"]} {item["brand"]} {item["sku"]}'))
-        return all(t in haystack for t in wanted)
 
-    candidates = [i for i in items if name_matches(i)]
-    if not candidates:
-        lines = sorted({i["name"] for i in items})
-        return _error(
-            f"Shop không bán sản phẩm khớp '{product}'.",
-            "Đừng gọi lại với cùng tên. Báo khách shop chưa kinh doanh mẫu này và gợi ý các dòng đang bán: "
-            + ", ".join(lines),
-        )
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    level: int
+    args: type[BaseModel]
+    description: str
 
-    filtered = candidates
-    notes = []
-    if storage:
-        want = _fold(storage).replace(" ", "")
-        filtered = [i for i in filtered if i["storage"] and _fold(i["storage"]) == want]
-        if not filtered:
-            notes.append(f"Không có bản {storage}; các bản đang bán được liệt kê bên dưới.")
-    if color and filtered:
-        by_color = [i for i in filtered if _fold(color) in _fold(i["color"])]
-        if by_color:
-            filtered = by_color
+    def schema(self) -> dict:
+        params = self.args.model_json_schema()
+        params.pop("title", None)
+        for prop in params.get("properties", {}).values():
+            prop.pop("title", None)
+        return {"type": "function", "function": {
+            "name": self.name, "description": self.description, "parameters": params}}
+
+
+SPECS: dict[str, ToolSpec] = {s.name: s for s in [
+    ToolSpec(
+        "lookup_order", 0, LookupOrderArgs,
+        "Tra cứu đơn hàng theo mã đơn và/hoặc số điện thoại đặt hàng. "
+        "Dùng khi khách hỏi đơn đang ở đâu, đã thanh toán chưa, khi nào nhận. "
+        "KHÔNG dùng để hỏi giá hay còn hàng: dùng check_inventory. "
+        "Trả về trạng thái, sản phẩm, vận chuyển, ngày giao; tối đa 5 đơn mới nhất. "
+        'Tác dụng phụ mức 0: chỉ đọc. Ví dụ: {"order_id": "SM10234"} hoặc {"phone": "0909123456"}.',
+    ),
+    ToolSpec(
+        "check_inventory", 0, CheckInventoryArgs,
+        "Tra tồn kho và giá một sản phẩm theo tên, lọc thêm theo màu và dung lượng. "
+        "Dùng khi khách hỏi còn hàng không, giá bao nhiêu, có màu nào. "
+        "KHÔNG dùng để tra đơn đã đặt: dùng lookup_order. "
+        "Trả về tối đa 6 mẫu, số lượng ở từng cửa hàng, ngày về hàng nếu hết. "
+        'Tác dụng phụ mức 0: chỉ đọc. Ví dụ: {"product": "iPhone 15", "color": "đen", "storage": "128GB"}.',
+    ),
+    ToolSpec(
+        "create_ticket", 2, CreateTicketArgs,
+        "Tạo ticket để nhân viên xử lý: bảo hành, huỷ đơn, sự cố giao hàng, khiếu nại. "
+        "Dùng khi khách cần việc mà bạn không tự làm được và đã cho số điện thoại đặt hàng. "
+        "Trả về ticket_id; nếu ticket cùng loại còn mở thì trả lại ticket cũ, không tạo trùng. "
+        "Tác dụng phụ mức 2: GHI dữ liệu, hoàn tác được. "
+        'Ví dụ: {"phone": "0909123456", "category": "warranty", "order_id": "SM10231", '
+        '"summary": "iPhone 15 sạc không vào sau 2 tháng, khách muốn gửi bảo hành"}.',
+    ),
+]}
+
+
+@dataclass
+class ToolSession:
+    """Những gì harness biết chắc trong một lượt, không lấy từ lời model."""
+
+    phones: set[str] = field(default_factory=set)  # số điện thoại do chính khách gõ
+
+
+# ------------------------------------------------------------------ thực thi
+
+
+class Toolbox:
+    def __init__(self, settings: Settings | None = None, tracer: Tracer | None = None,
+                 session: ToolSession | None = None):
+        self.settings = settings or Settings()
+        self.shop = Shop(self.settings)
+        self.tracer = tracer
+        self.session = session or ToolSession()
+
+    def schemas(self) -> list[dict]:
+        return [s.schema() for s in SPECS.values()]
+
+    def _authorize(self, spec: ToolSpec, args: dict) -> dict | None:
+        """Kiểm quyền cho Tool ghi. Trả lỗi nếu bị chặn."""
+        if spec.level < 2:
+            return None
+        if args.get("phone") not in self.session.phones:
+            return error(
+                "Số điện thoại này không phải do khách cung cấp trong hội thoại.",
+                "Hỏi khách số điện thoại đặt hàng, không tự suy ra từ dữ liệu khác.",
+            )
+        return None
+
+    def _run(self, name: str, args: dict) -> dict:
+        return getattr(self.shop, name)(**args)
+
+    def execute(self, name: str, raw_args: str | dict | None) -> dict:
+        t0 = time.monotonic()
+        spec, blocked, args = SPECS.get(name), False, raw_args
+        if spec is None:  # ảo giác tool: gọi tool không tồn tại
+            result = error(f"Tool '{name}' không tồn tại.", f"Chỉ được dùng: {', '.join(SPECS)}.")
         else:
-            notes.append(f"Không có màu '{color}'; các màu đang bán được liệt kê bên dưới.")
-    if not filtered:
-        filtered = candidates
-
-    result = []
-    for i in filtered[:6]:
-        total = sum(i["stock"].values())
-        row = {
-            "sku": i["sku"],
-            "name": " ".join(x for x in (i["name"], i["storage"], i["color"]) if x),
-            "price_vnd": i["price"],
-            "in_stock": total > 0,
-            "stock_by_location": {k: v for k, v in i["stock"].items() if v > 0},
-        }
-        if total == 0 and i.get("restock_date"):
-            row["restock_date"] = i["restock_date"]
-        result.append(row)
-    out: dict[str, Any] = {"ok": True, "items": result}
-    if notes:
-        out["note"] = " ".join(notes)
-    return out
-
-
-# ------------------------------------------------------- registry + execution
-
-TOOLS: dict[str, tuple[Callable[..., dict], type[BaseModel], str]] = {
-    "lookup_order": (
-        lookup_order,
-        LookupOrderArgs,
-        "Tra cứu đơn hàng của Sao Mai Mobile theo mã đơn (SM + 5 chữ số) và/hoặc số điện thoại đặt hàng. "
-        "Trả về trạng thái, sản phẩm, đơn vị vận chuyển, ngày giao dự kiến. Chỉ đọc.",
-    ),
-    "check_inventory": (
-        check_inventory,
-        CheckInventoryArgs,
-        "Tra tồn kho và giá một sản phẩm (điện thoại hoặc phụ kiện) theo tên, có thể lọc theo màu và dung lượng. "
-        "Trả về số lượng còn ở từng cửa hàng và ngày về hàng nếu hết. Chỉ đọc.",
-    ),
-}
+            try:
+                parsed = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                args = spec.args.model_validate(parsed).model_dump()
+            except (json.JSONDecodeError, ValidationError) as err:
+                result = error(f"Tham số không hợp lệ cho {name}: {_brief(err)}",
+                               "Sửa tham số theo đúng schema; thiếu thông tin thì hỏi lại khách thay vì đoán.")
+            else:
+                denied = self._authorize(spec, args)
+                blocked = denied is not None
+                try:
+                    result = denied or self._run(name, args)
+                except Exception as err:  # lỗi hệ thống cũng thành observation, không làm chết vòng lặp
+                    result = error(f"Hệ thống lỗi khi chạy {name}: {type(err).__name__}.",
+                                   "Không gọi lại quá 1 lần; báo khách là sẽ chuyển nhân viên.")
+        if self.tracer:
+            self.tracer.span("tool_call", tool=name, level=spec.level if spec else None, args=args, result=result,
+                             blocked=blocked, duration_ms=round((time.monotonic() - t0) * 1000))
+            if spec is None or spec.level >= 2:
+                self.tracer.audit("write_tool_call", tool=name, args=args, blocked=blocked,
+                                  ok=result["ok"], detail=result.get("error") or result)
+        return result
 
 
-def _clean_schema(model: type[BaseModel]) -> dict:
-    schema = model.model_json_schema()
-    schema.pop("title", None)
-    for prop in schema.get("properties", {}).values():
-        prop.pop("title", None)
-    return schema
-
-
-# Định dạng tool theo chuẩn OpenAI function calling.
-TOOL_SCHEMAS = [
-    {
-        "type": "function",
-        "function": {"name": name, "description": desc, "parameters": _clean_schema(args_model)},
-    }
-    for name, (_, args_model, desc) in TOOLS.items()
-]
-
-
-def execute_tool(name: str, raw_args: str | dict | None) -> dict:
-    """Harness thực thi một tool call. Không bao giờ raise: lỗi được trả về như observation."""
-    if name not in TOOLS:  # Ảo giác tool: gọi tool không tồn tại
-        return _error(f"Tool '{name}' không tồn tại.", f"Chỉ được dùng: {', '.join(TOOLS)}.")
-    fn, args_model, _ = TOOLS[name]
-    try:
-        args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
-        validated = args_model.model_validate(args)
-    except (json.JSONDecodeError, ValidationError, ValueError) as err:
-        return _error(
-            f"Tham số không hợp lệ cho {name}: {err}",
-            "Sửa tham số theo đúng schema của tool; nếu thiếu thông tin thì hỏi lại khách thay vì đoán.",
-        )
-    return fn(**validated.model_dump())
+def _brief(err: Exception) -> str:
+    if isinstance(err, ValidationError):
+        return "; ".join(f"{'.'.join(map(str, e['loc'])) or 'tham số'}: {e['msg']}" for e in err.errors())
+    return str(err)
