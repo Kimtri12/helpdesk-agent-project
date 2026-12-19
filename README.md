@@ -255,7 +255,9 @@ Số điện thoại bị che trước khi ghi, ví dụ `090****101`.
 
 ## Video demo
 
-Kịch bản 3 phút: [`docs/kich-ban-video.md`](docs/kich-ban-video.md). Link video: _điền sau khi quay_.
+[`docs/demo.mp4`](docs/demo.mp4) (1 phút 58 giây, có phụ đề): tra đơn, hỏi chính sách có trích dẫn, hoàn tiền qua người duyệt, chặn một ca Prompt Injection.
+
+Hình dựng từ một phiên `python demo.py` chạy thật, đã cắt thời gian chờ; phím do script gõ, giọng đọc là giọng AI. Lời đọc và cách làm: [`docs/kich-ban-video.md`](docs/kich-ban-video.md). Output gốc của phiên: [`docs/phien-demo.txt`](docs/phien-demo.txt).
 
 ## Bài lab Buổi 1
 
