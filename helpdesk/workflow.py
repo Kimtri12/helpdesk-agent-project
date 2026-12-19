@@ -29,7 +29,7 @@ from .classifier import classify
 from .config import Settings
 from .guard import scan
 from .memory import Memory, extract_facts, render
-from .reviewer import check_answer, llm_review
+from .reviewer import check_answer, llm_review, neutral_address
 from .store import append_jsonl
 from .structured import CompleteFn
 from .text import find_orders, find_phones
@@ -171,19 +171,21 @@ class Helpdesk:
                 "intent": intent, "proposal": r.proposal}
 
     def _review(self, s: State) -> State:
+        reply = neutral_address(s["draft"], s["message"])
         if not self.settings.reviewer:
-            return {"issues": [], "reply": s["draft"], "outcome": "answered"}
+            return {"issues": [], "reply": reply, "outcome": "answered"}
         known = " ".join([s["message"], s["known"], *(h["content"] for h in s["history"])])
         issues = check_answer(
             s["draft"], sources=s["sources"], observations=s["observations"], known_text=known,
-            phones=set(s["phones"]), system_prompt=SYSTEM_PROMPT, policy_question=s["intent"] == "policy_question")
+            phones=set(s["phones"]), system_prompt=SYSTEM_PROMPT, policy_question=s["intent"] == "policy_question",
+            today=self.settings.today)
         by = "code"
         if not issues and s["sources"]:
             issues, by = llm_review(s["message"], s["draft"], s["sources"], s["observations"], self.complete), "llm"
         self._tracer(s).span("review", round=s["attempts"], by=by, approved=not issues, issues=issues,
                              draft=s["draft"])
         self.log(f"[Reviewer] vòng {s['attempts']}: {'đạt' if not issues else 'chưa đạt: ' + ' | '.join(issues)}")
-        return {"issues": issues, "reply": s["draft"], "outcome": "answered"}
+        return {"issues": issues, "reply": reply, "outcome": "answered"}
 
     def _after_review(self, s: State) -> str:
         if not s["issues"]:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -37,8 +38,15 @@ def _numbers(text: str) -> set[str]:
     return {_value(n) for n in _NUM.findall(text)} | {_value(n, u) for n, u in _CLAIM.findall(text)}
 
 
+def neutral_address(answer: str, customer_text: str) -> str:
+    """Không biết giới tính khách thì gọi "anh/chị"; giữ "chị" nếu chính khách xưng như vậy."""
+    if re.search(r"\bchị\b", customer_text, re.IGNORECASE):
+        return answer
+    return re.sub(r"(?<!/)\b([Cc])hị\b", lambda m: "Anh/chị" if m[1] == "C" else "anh/chị", answer)
+
+
 def check_answer(answer: str, *, sources: dict[str, str], observations: list[dict], known_text: str,
-                 phones: set[str], system_prompt: str, policy_question: bool) -> list[str]:
+                 phones: set[str], system_prompt: str, policy_question: bool, today: date) -> list[str]:
     """Trả danh sách lỗi; rỗng là đạt."""
     issues = []
     cited = citations(answer)
@@ -50,6 +58,8 @@ def check_answer(answer: str, *, sources: dict[str, str], observations: list[dic
     obs_text = json.dumps([o for o in observations if o["tool"] not in ("search_policy", "load_skill")],
                           ensure_ascii=False)
     free = _numbers(obs_text) | _numbers(known_text)  # số từ Tool hoặc từ chính khách, không cần trích dẫn
+    # "đã nhận 4 ngày": suy ra được từ ngày có trong dữ liệu đơn hàng
+    free |= {str(abs((today - date.fromisoformat(d)).days)) for d in re.findall(r"\d{4}-\d\d-\d\d", obs_text)}
     policy_numbers = {cid: _numbers(text) for cid, text in sources.items()}
     for line in filter(None, (ln.strip() for ln in answer.splitlines())):
         here = [c for c in citations(line) if c in sources]

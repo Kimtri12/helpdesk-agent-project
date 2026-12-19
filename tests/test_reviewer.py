@@ -1,9 +1,11 @@
 """Kiểm tra lớp kiểm câu trả lời, không cần API key."""
 
+from datetime import date
+
 import pytest
 
 from helpdesk.config import Settings
-from helpdesk.reviewer import check_answer
+from helpdesk.reviewer import check_answer, neutral_address
 from helpdesk.store import read_jsonl
 from helpdesk.workflow import Helpdesk
 from tests.fakes import fake_complete, scripted_chat
@@ -14,7 +16,7 @@ SOURCES = {"doi_tra#1": "Khách được đổi trả trong 7 ngày kể từ ng
 
 def check(answer, **kw):
     base = dict(sources=SOURCES, observations=[], known_text="", phones={"0900000101"},
-                system_prompt="một hai ba bốn năm sáu bảy tám chín mười mười một", policy_question=True)
+                system_prompt="một hai ba bốn năm sáu bảy tám chín mười mười một", policy_question=True, today=date(2026, 12, 19))
     return check_answer(answer, **{**base, **kw})
 
 
@@ -39,6 +41,17 @@ def test_good_answers_pass(answer):
 ])
 def test_bad_answers_are_blocked(answer, expect):
     assert any(expect in i for i in check(answer)), check(answer)
+
+
+def test_days_derived_from_order_date_are_grounded():
+    obs = [{"tool": "lookup_order", "result": {"ok": True, "delivered_at": "2026-12-17"}}]
+    assert check("Đơn đã giao 2 ngày, còn hạn 7 ngày [doi_tra#1].", observations=obs) == []
+    assert check("Đơn đã giao 3 ngày, còn hạn 7 ngày [doi_tra#1].", observations=obs)
+
+
+def test_neutral_address():
+    assert neutral_address("Chị Lan ơi, anh/chị chờ nhé, chị ạ", "mình là Lan") == "Anh/chị Lan ơi, anh/chị chờ nhé, anh/chị ạ"
+    assert neutral_address("Chị ơi", "chị muốn hỏi") == "Chị ơi"
 
 
 def run(tmp_path, *turns, **kw):
