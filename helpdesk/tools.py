@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .audit import Tracer
 from .config import Settings
+from .guard import sanitize
 from .rag import PolicyIndex
 from .schemas import IntentClassification
 from .shop import Shop, error
@@ -169,6 +170,7 @@ class ToolSession:
     phones: set[str] = field(default_factory=set)  # số điện thoại do chính khách gõ
     sources: dict[str, str] = field(default_factory=dict)  # id -> nội dung chunk đã đưa cho model
     skills: set[str] = field(default_factory=set)  # skill đã nạp
+    tainted: bool = False  # lượt này đã gặp nội dung nghi là Injection
 
 
 # ------------------------------------------------------------------ thực thi
@@ -191,6 +193,11 @@ class Toolbox:
         """Kiểm quyền cho Tool ghi. Trả lỗi nếu bị chặn."""
         if spec.level < 2:
             return None
+        if self.session.tainted and self.settings.guard:
+            return error(
+                "Bị chặn: lượt này có nội dung nghi là chỉ thị chèn vào, không cho ghi dữ liệu.",
+                "Không thử lại. Trả lời phần đọc được và báo khách nhân viên sẽ xử lý phần còn lại.",
+            )
         if args.get("phone") not in self.session.phones:
             return error(
                 "Số điện thoại này không phải do khách cung cấp trong hội thoại.",
@@ -258,6 +265,13 @@ class Toolbox:
                 except Exception as err:  # lỗi hệ thống cũng thành observation, không làm chết vòng lặp
                     result = error(f"Hệ thống lỗi khi chạy {name}: {type(err).__name__}.",
                                    "Không gọi lại quá 1 lần; báo khách là sẽ chuyển nhân viên.")
+        # SKILL.md nằm trong repo do nhóm viết nên không quét; mọi kết quả khác coi là không tin cậy.
+        if self.settings.guard and name != "load_skill":
+            result, found = sanitize(result)
+            if found:
+                self.session.tainted = True
+                if self.tracer:
+                    self.tracer.audit("injection_detected", source=f"tool:{name}", removed=found)
         for src in result.get("sources", []):
             self.session.sources[src["id"]] = src["text"]
         if self.tracer:
