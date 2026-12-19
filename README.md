@@ -34,8 +34,8 @@ Không dùng bậc 4 (nhiều Agent) vì chưa có phép đo nào cho thấy m�
 Cần Python 3.10 trở lên và API key FIT-AI (hoặc một endpoint chuẩn OpenAI khác).
 
 ```powershell
-git clone https://github.com/Kimtri12/helpdesk-agent.git
-cd helpdesk-agent
+git clone https://github.com/Kimtri12/helpdesk-agent-project.git
+cd helpdesk-agent-project
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
