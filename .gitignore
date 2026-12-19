@@ -14,5 +14,5 @@ Thumbs.db
 .DS_Store
 
 # Dữ liệu Agent ghi ra khi chạy
-state/
-logs/
+/state/
+/logs/
