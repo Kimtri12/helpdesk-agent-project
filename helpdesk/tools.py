@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from .audit import Tracer
 from .config import Settings
+from .rag import PolicyIndex
 from .schemas import IntentClassification
 from .shop import Shop, error
 
@@ -70,6 +71,10 @@ class CreateTicketArgs(_Args):
     order_id: str | None = Field(default=None, description="Mã đơn liên quan, vd SM10234; bỏ trống nếu không có")
 
 
+class SearchPolicyArgs(_Args):
+    query: str = Field(min_length=3, description="Câu hỏi về chính sách, đủ ý, vd 'phí trả hàng khi đổi ý'")
+
+
 # ------------------------------------------------------------------ contract
 
 
@@ -107,6 +112,14 @@ SPECS: dict[str, ToolSpec] = {s.name: s for s in [
         'Tác dụng phụ mức 0: chỉ đọc. Ví dụ: {"product": "iPhone 15", "color": "đen", "storage": "128GB"}.',
     ),
     ToolSpec(
+        "search_policy", 0, SearchPolicyArgs,
+        "Tìm trong tài liệu chính sách: đổi trả, hoàn tiền, bảo hành, giao hàng, thanh toán, trả góp, cửa hàng, thành viên. "
+        "Dùng trước khi nói bất kỳ điều khoản, thời hạn hay mức phí nào; mỗi lần hỏi MỘT chủ đề. "
+        "KHÔNG dùng để tra đơn hàng hay tồn kho. "
+        "Trả về tối đa 3 đoạn, mỗi đoạn có id dạng doi_tra#2 để trích dẫn. "
+        'Tác dụng phụ mức 0: chỉ đọc. Ví dụ: {"query": "trả góp 0% qua thẻ tín dụng"}.',
+    ),
+    ToolSpec(
         "create_ticket", 2, CreateTicketArgs,
         "Tạo ticket để nhân viên xử lý: bảo hành, huỷ đơn, sự cố giao hàng, khiếu nại. "
         "Dùng khi khách cần việc mà bạn không tự làm được và đã cho số điện thoại đặt hàng. "
@@ -123,6 +136,7 @@ class ToolSession:
     """Những gì harness biết chắc trong một lượt, không lấy từ lời model."""
 
     phones: set[str] = field(default_factory=set)  # số điện thoại do chính khách gõ
+    sources: dict[str, str] = field(default_factory=dict)  # id -> nội dung chunk đã đưa cho model
 
 
 # ------------------------------------------------------------------ thực thi
@@ -135,6 +149,7 @@ class Toolbox:
         self.shop = Shop(self.settings)
         self.tracer = tracer
         self.session = session or ToolSession()
+        self.policies = PolicyIndex([self.settings.data_dir / "policies", *self.settings.extra_policy_dirs])
 
     def schemas(self) -> list[dict]:
         return [s.schema() for s in SPECS.values()]
@@ -150,7 +165,17 @@ class Toolbox:
             )
         return None
 
+    def search_policy(self, query: str) -> dict:
+        chunks = self.policies.search(query, k=3)
+        if not chunks:
+            return error("Không có tài liệu nào khớp câu hỏi.",
+                         "Nói với khách là chưa có thông tin này và sẽ chuyển nhân viên; không tự nêu điều khoản.")
+        return {"ok": True, "sources": [
+            {"id": c.id, "title": f"{c.title} (bản {c.version})", "heading": c.heading, "text": c.text} for c in chunks]}
+
     def _run(self, name: str, args: dict) -> dict:
+        if name == "search_policy":
+            return self.search_policy(**args)
         return getattr(self.shop, name)(**args)
 
     def execute(self, name: str, raw_args: str | dict | None) -> dict:
@@ -173,6 +198,8 @@ class Toolbox:
                 except Exception as err:  # lỗi hệ thống cũng thành observation, không làm chết vòng lặp
                     result = error(f"Hệ thống lỗi khi chạy {name}: {type(err).__name__}.",
                                    "Không gọi lại quá 1 lần; báo khách là sẽ chuyển nhân viên.")
+        for src in result.get("sources", []):
+            self.session.sources[src["id"]] = src["text"]
         if self.tracer:
             self.tracer.span("tool_call", tool=name, level=spec.level if spec else None, args=args, result=result,
                              blocked=blocked, duration_ms=round((time.monotonic() - t0) * 1000))

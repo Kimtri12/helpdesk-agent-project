@@ -1,0 +1,10 @@
+[
+  {"id": "g1", "question": "Máy mua 5 ngày bị lỗi loa thì có được hoàn tiền không?", "expected": ["doi_tra#2"]},
+  {"id": "g2", "question": "Mình không thích màu này nữa, trả lại có mất phí không?", "expected": ["doi_tra#3"]},
+  {"id": "g3", "question": "Bao lâu thì tiền hoàn về tài khoản của mình?", "expected": ["hoan_tien#1"]},
+  {"id": "g4", "question": "Tai nghe với pin dự phòng bảo hành mấy tháng?", "expected": ["bao_hanh#1"]},
+  {"id": "g5", "question": "Ship ra Đà Nẵng mất mấy ngày?", "expected": ["giao_hang#1"]},
+  {"id": "g6", "question": "Đơn 25 triệu có chọn COD được không?", "expected": ["thanh_toan#2"]},
+  {"id": "g7", "question": "Góp 0% qua thẻ kỳ hạn 12 tháng có tốn phí gì không?", "expected": ["tra_gop#1"]},
+  {"id": "g8", "question": "Chủ nhật 9 giờ tối cửa hàng Thủ Đức còn mở không?", "expected": ["cua_hang#1"]}
+]

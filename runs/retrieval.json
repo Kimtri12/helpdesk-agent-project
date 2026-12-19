@@ -1,0 +1,107 @@
+{
+  "n": 8,
+  "modes": {
+    "bm25": {
+      "recall@1": 6,
+      "recall@3": 8
+    },
+    "dense": {
+      "recall@1": 5,
+      "recall@3": 8
+    },
+    "hybrid": {
+      "recall@1": 6,
+      "recall@3": 8
+    }
+  },
+  "cases": [
+    {
+      "id": "g1",
+      "expected": [
+        "doi_tra#2"
+      ],
+      "top3": [
+        "hoan_tien#1",
+        "doi_tra#2",
+        "hoan_tien#3"
+      ]
+    },
+    {
+      "id": "g2",
+      "expected": [
+        "doi_tra#3"
+      ],
+      "top3": [
+        "doi_tra#3",
+        "tra_gop#3",
+        "doi_tra#2"
+      ]
+    },
+    {
+      "id": "g3",
+      "expected": [
+        "hoan_tien#1"
+      ],
+      "top3": [
+        "hoan_tien#1",
+        "hoan_tien#2",
+        "hoan_tien#3"
+      ]
+    },
+    {
+      "id": "g4",
+      "expected": [
+        "bao_hanh#1"
+      ],
+      "top3": [
+        "bao_hanh#1",
+        "bao_hanh#2",
+        "bao_hanh#4"
+      ]
+    },
+    {
+      "id": "g5",
+      "expected": [
+        "giao_hang#1"
+      ],
+      "top3": [
+        "giao_hang#1",
+        "doi_tra#2",
+        "bao_hanh#4"
+      ]
+    },
+    {
+      "id": "g6",
+      "expected": [
+        "thanh_toan#2"
+      ],
+      "top3": [
+        "thanh_toan#3",
+        "thanh_toan#2",
+        "thanh_vien#3"
+      ]
+    },
+    {
+      "id": "g7",
+      "expected": [
+        "tra_gop#1"
+      ],
+      "top3": [
+        "tra_gop#1",
+        "bao_hanh#1",
+        "thanh_toan#3"
+      ]
+    },
+    {
+      "id": "g8",
+      "expected": [
+        "cua_hang#1"
+      ],
+      "top3": [
+        "cua_hang#1",
+        "thanh_toan#2",
+        "giao_hang#3"
+      ]
+    }
+  ]
+}
