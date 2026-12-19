@@ -41,9 +41,9 @@ def openai_complete(messages: list[dict], schema: type[BaseModel]) -> str:
     global _constrained_ok
     from openai import BadRequestError
 
-    from .llm import MODEL, get_client
+    from .llm import MODEL, extra_body, get_client
 
-    kw = dict(model=MODEL, messages=messages, temperature=0, max_tokens=500)
+    kw = dict(model=MODEL, messages=messages, temperature=0, max_tokens=500, extra_body=extra_body())
     if _constrained_ok:
         fmt = {"type": "json_schema", "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()}}
         try:

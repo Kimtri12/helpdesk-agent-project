@@ -17,6 +17,14 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 BASE_URL = os.getenv("FIT_BASE_URL", "https://api-fit.hcmus.edu.vn/v1")
 MODEL = os.getenv("FIT_MODEL", "Qwen-27B")
 
+# Endpoint trả lại nguyên kết quả cũ cho request giống hệt. Eval phải tắt cache,
+# nếu không thì k lượt chạy chỉ là một lượt được chép lại k lần.
+use_cache = True
+
+
+def extra_body() -> dict:
+    return {} if use_cache else {"cache": {"no-cache": True}}
+
 
 @lru_cache(maxsize=1)
 def get_client() -> OpenAI:
