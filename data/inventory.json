@@ -10,5 +10,10 @@
   {"sku": "XM-14T-256-GRY", "name": "Xiaomi 14T", "brand": "Xiaomi", "storage": "256GB", "color": "Xám", "price": 11990000, "stock": {"Quận 1": 0, "Thủ Đức": 4, "Kho online": 2}},
   {"sku": "ACC-AIRPODS4", "name": "Tai nghe AirPods 4", "brand": "Apple", "storage": null, "color": "Trắng", "price": 3290000, "stock": {"Quận 1": 6, "Thủ Đức": 4, "Kho online": 15}},
   {"sku": "ACC-CHG-25W", "name": "Sạc nhanh Samsung 25W", "brand": "Samsung", "storage": null, "color": "Đen", "price": 390000, "stock": {"Quận 1": 12, "Thủ Đức": 9, "Kho online": 40}},
-  {"sku": "ACC-CASE-S24", "name": "Ốp lưng Galaxy S24 trong suốt", "brand": "Samsung", "storage": null, "color": "Trong suốt", "price": 190000, "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 25}}
+  {"sku": "ACC-CASE-S24", "name": "Ốp lưng Galaxy S24 trong suốt", "brand": "Samsung", "storage": null, "color": "Trong suốt", "price": 190000, "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 25}},
+  {"sku": "XM-RN14-128-BLK", "name": "Xiaomi Redmi Note 14", "brand": "Xiaomi", "storage": "128GB", "color": "Đen", "price": 4990000, "stock": {"Quận 1": 5, "Thủ Đức": 6, "Kho online": 30}},
+  {"sku": "XM-RN14-128-GRN", "name": "Xiaomi Redmi Note 14", "brand": "Xiaomi", "storage": "128GB", "color": "Xanh lá", "price": 4990000, "stock": {"Quận 1": 0, "Thủ Đức": 2, "Kho online": 12}},
+  {"sku": "IP13-128-WHT", "name": "iPhone 13", "brand": "Apple", "storage": "128GB", "color": "Trắng", "price": 11490000, "stock": {"Quận 1": 1, "Thủ Đức": 0, "Kho online": 2}, "clearance": true},
+  {"sku": "ACC-CABLE-C1M", "name": "Cáp USB-C 1m", "brand": "Sao Mai", "storage": null, "color": "Trắng", "price": 150000, "stock": {"Quận 1": 20, "Thủ Đức": 18, "Kho online": 100}},
+  {"sku": "ACC-PB-10K", "name": "Pin dự phòng 10000mAh", "brand": "Sao Mai", "storage": null, "color": "Đen", "price": 590000, "stock": {"Quận 1": 8, "Thủ Đức": 3, "Kho online": 45}}
 ]
