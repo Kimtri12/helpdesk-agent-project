@@ -21,6 +21,8 @@ from .config import Settings
 from .rag import PolicyIndex
 from .schemas import IntentClassification
 from .shop import Shop, error
+from .skills import SkillLibrary, load_script
+from .store import read_json
 
 # ------------------------------------------------------------------ tham số
 
@@ -73,6 +75,20 @@ class CreateTicketArgs(_Args):
 
 class SearchPolicyArgs(_Args):
     query: str = Field(min_length=3, description="Câu hỏi về chính sách, đủ ý, vd 'phí trả hàng khi đổi ý'")
+
+
+class LoadSkillArgs(_Args):
+    name: str = Field(description="Tên skill trong danh mục, vd 'doi-tra'")
+
+
+class RequestReturnArgs(_Args):
+    order_id: str = Field(description="Mã đơn khách muốn đổi trả, vd SM10250")
+    phone: str = Field(description="Số điện thoại đặt hàng do chính khách cung cấp, vd 0909123456")
+    reason: Literal["defect", "wrong_item", "change_mind", "user_damage"] = Field(
+        description="defect: lỗi nhà sản xuất · wrong_item: giao sai, thiếu · change_mind: đổi ý · "
+        "user_damage: hư do người dùng"
+    )
+    resolution: Literal["refund", "exchange"] = Field(description="refund: hoàn tiền · exchange: đổi máy")
 
 
 # ------------------------------------------------------------------ contract
@@ -128,6 +144,21 @@ SPECS: dict[str, ToolSpec] = {s.name: s for s in [
         'Ví dụ: {"phone": "0909123456", "category": "warranty", "order_id": "SM10231", '
         '"summary": "iPhone 15 sạc không vào sau 2 tháng, khách muốn gửi bảo hành"}.',
     ),
+    ToolSpec(
+        "request_return", 3, RequestReturnArgs,
+        "Đề xuất hoàn tiền hoặc đổi máy cho một đơn đã giao. Harness kiểm điều kiện, tính tiền rồi chờ NHÂN VIÊN DUYỆT. "
+        "Dùng sau khi đã đọc skill doi-tra và đã tra đơn. "
+        "KHÔNG dùng cho câu hỏi chính sách chung, bảo hành hay huỷ đơn. "
+        "Trả về status = pending_approval kèm số tiền, hoặc lý do không đủ điều kiện. "
+        "Tác dụng phụ mức 3: không hoàn tác được, bắt buộc người duyệt. "
+        'Ví dụ: {"order_id": "SM10250", "phone": "0909123456", "reason": "defect", "resolution": "refund"}.',
+    ),
+    ToolSpec(
+        "load_skill", 0, LoadSkillArgs,
+        "Đọc hướng dẫn đầy đủ của một skill trong danh mục. Gọi ĐẦU TIÊN khi yêu cầu khớp mô tả của skill. "
+        "KHÔNG dùng để tìm chính sách: dùng search_policy. Trả về quy trình từng bước. "
+        'Tác dụng phụ mức 0: chỉ đọc. Ví dụ: {"name": "doi-tra"}.',
+    ),
 ]}
 
 
@@ -137,6 +168,7 @@ class ToolSession:
 
     phones: set[str] = field(default_factory=set)  # số điện thoại do chính khách gõ
     sources: dict[str, str] = field(default_factory=dict)  # id -> nội dung chunk đã đưa cho model
+    skills: set[str] = field(default_factory=set)  # skill đã nạp
 
 
 # ------------------------------------------------------------------ thực thi
@@ -149,6 +181,7 @@ class Toolbox:
         self.shop = Shop(self.settings)
         self.tracer = tracer
         self.session = session or ToolSession()
+        self.skills = SkillLibrary(self.settings.skills_dir)
         self.policies = PolicyIndex([self.settings.data_dir / "policies", *self.settings.extra_policy_dirs])
 
     def schemas(self) -> list[dict]:
@@ -173,10 +206,37 @@ class Toolbox:
         return {"ok": True, "sources": [
             {"id": c.id, "title": f"{c.title} (bản {c.version})", "heading": c.heading, "text": c.text} for c in chunks]}
 
+    def load_skill(self, name: str) -> dict:
+        body = self.skills.body(name)
+        if body is None:
+            return error(f"Không có skill '{name}'.", f"Chọn một trong: {', '.join(self.skills.skills)}.")
+        self.session.skills.add(name)
+        return {"ok": True, "skill": name, "instructions": body}
+
+    def request_return(self, order_id: str, phone: str, reason: str, resolution: str) -> dict:
+        """Chỉ kiểm điều kiện và tạo đề xuất; việc ghi nằm ở workflow, sau khi người duyệt đồng ý."""
+        if "doi-tra" not in self.session.skills:
+            return error("Chưa đọc quy trình đổi trả.", "Gọi load_skill với name = doi-tra rồi làm theo các bước.")
+        order = self.shop.get_order(order_id)
+        if order is None or order["phone"] != phone:
+            return error("Không tìm thấy đơn khớp mã đơn và số điện thoại.",
+                         "Không tiết lộ thông tin đơn. Hỏi khách kiểm tra lại mã đơn và số điện thoại đặt hàng.")
+        if old := self.shop.find_return(order_id):
+            return error(f"Đơn này đã có phiếu {old['return_id']}.", "Báo khách mã phiếu, không tạo thêm.")
+        inventory = read_json(self.settings.data_dir / "inventory.json", [])
+        script = load_script(self.settings.skills_dir / "doi-tra" / "scripts" / "check_return.py")
+        verdict = script.check_return(order, reason, resolution, self.settings.today,
+                                      {i["sku"] for i in inventory if i.get("clearance")})
+        if not verdict["ok"]:
+            return verdict
+        return {"ok": True, "status": "pending_approval", "proposal": {
+            "order_id": order_id, "phone": phone, "reason": reason, "resolution": resolution,
+            "amount_vnd": verdict["amount_vnd"], "days_since_delivery": verdict["days_since_delivery"],
+            "policy": verdict["policy"], "items": [i["name"] for i in order["items"]]}}
+
     def _run(self, name: str, args: dict) -> dict:
-        if name == "search_policy":
-            return self.search_policy(**args)
-        return getattr(self.shop, name)(**args)
+        own = name in ("search_policy", "load_skill", "request_return")
+        return getattr(self if own else self.shop, name)(**args)
 
     def execute(self, name: str, raw_args: str | dict | None) -> dict:
         t0 = time.monotonic()
