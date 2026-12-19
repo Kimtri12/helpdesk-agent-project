@@ -178,9 +178,10 @@ class ToolSession:
 
 class Toolbox:
     def __init__(self, settings: Settings | None = None, tracer: Tracer | None = None,
-                 session: ToolSession | None = None):
+                 session: ToolSession | None = None, remote=None):
         self.settings = settings or Settings()
         self.shop = Shop(self.settings)
+        self.remote = remote  # MCPShop: gọi API đơn hàng qua MCP Server
         self.tracer = tracer
         self.session = session or ToolSession()
         self.skills = SkillLibrary(self.settings.skills_dir)
@@ -242,8 +243,9 @@ class Toolbox:
             "policy": verdict["policy"], "items": [i["name"] for i in order["items"]]}}
 
     def _run(self, name: str, args: dict) -> dict:
-        own = name in ("search_policy", "load_skill", "request_return")
-        return getattr(self if own else self.shop, name)(**args)
+        if name in ("search_policy", "load_skill", "request_return"):
+            return getattr(self, name)(**args)
+        return self.remote.call(name, args) if self.remote else getattr(self.shop, name)(**args)
 
     def execute(self, name: str, raw_args: str | dict | None) -> dict:
         t0 = time.monotonic()

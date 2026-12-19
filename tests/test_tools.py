@@ -54,7 +54,7 @@ def test_check_inventory_filters_color_and_storage():
 def test_check_inventory_out_of_stock_has_restock_date():
     r = check_inventory("galaxy s24", color="den")
     assert r["items"][0]["in_stock"] is False
-    assert r["items"][0]["restock_date"] == "2026-12-18"
+    assert r["items"][0]["restock_date"] == "2026-12-24"
 
 
 def test_check_inventory_unknown_product():

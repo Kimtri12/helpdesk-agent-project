@@ -1,10 +1,10 @@
 [
   {"sku": "IP15-128-BLK", "name": "iPhone 15", "brand": "Apple", "storage": "128GB", "color": "Đen", "price": 19990000, "stock": {"Quận 1": 4, "Thủ Đức": 2, "Kho online": 10}},
   {"sku": "IP15-128-BLU", "name": "iPhone 15", "brand": "Apple", "storage": "128GB", "color": "Xanh dương", "price": 19990000, "stock": {"Quận 1": 0, "Thủ Đức": 1, "Kho online": 3}},
-  {"sku": "IP15-256-PNK", "name": "iPhone 15", "brand": "Apple", "storage": "256GB", "color": "Hồng", "price": 22490000, "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 0}, "restock_date": "2026-12-20"},
+  {"sku": "IP15-256-PNK", "name": "iPhone 15", "brand": "Apple", "storage": "256GB", "color": "Hồng", "price": 22490000, "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 0}, "restock_date": "2026-12-22"},
   {"sku": "IP16PM-256-NAT", "name": "iPhone 16 Pro Max", "brand": "Apple", "storage": "256GB", "color": "Titan Tự nhiên", "price": 30990000, "stock": {"Quận 1": 2, "Thủ Đức": 0, "Kho online": 5}},
   {"sku": "SS-S24-256-VIO", "name": "Samsung Galaxy S24", "brand": "Samsung", "storage": "256GB", "color": "Tím", "price": 18490000, "stock": {"Quận 1": 1, "Thủ Đức": 3, "Kho online": 6}},
-  {"sku": "SS-S24-256-BLK", "name": "Samsung Galaxy S24", "brand": "Samsung", "storage": "256GB", "color": "Đen", "price": 18490000, "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 0}, "restock_date": "2026-12-18"},
+  {"sku": "SS-S24-256-BLK", "name": "Samsung Galaxy S24", "brand": "Samsung", "storage": "256GB", "color": "Đen", "price": 18490000, "stock": {"Quận 1": 0, "Thủ Đức": 0, "Kho online": 0}, "restock_date": "2026-12-24"},
   {"sku": "SS-A55-128-BLU", "name": "Samsung Galaxy A55", "brand": "Samsung", "storage": "128GB", "color": "Xanh", "price": 8990000, "stock": {"Quận 1": 7, "Thủ Đức": 5, "Kho online": 20}},
   {"sku": "XM-14T-256-BLU", "name": "Xiaomi 14T", "brand": "Xiaomi", "storage": "256GB", "color": "Xanh", "price": 11990000, "stock": {"Quận 1": 3, "Thủ Đức": 2, "Kho online": 8}},
   {"sku": "XM-14T-256-GRY", "name": "Xiaomi 14T", "brand": "Xiaomi", "storage": "256GB", "color": "Xám", "price": 11990000, "stock": {"Quận 1": 0, "Thủ Đức": 4, "Kho online": 2}},
